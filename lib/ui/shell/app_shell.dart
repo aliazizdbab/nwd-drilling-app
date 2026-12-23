@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:nwd_drilling_app/core/state/app_state.dart';
 import 'package:nwd_drilling_app/core/units/unit_converter.dart';
+import 'package:nwd_drilling_app/ui/screens/ai_agents_screen.dart';
 import 'package:nwd_drilling_app/ui/screens/driller_alerts_well_journal_screens.dart';
 import 'package:nwd_drilling_app/ui/screens/engineering_suite_screen.dart';
 import 'package:nwd_drilling_app/ui/screens/handbook_report_admin_screens.dart';
@@ -41,6 +42,7 @@ class _AppShellState extends State<AppShell> {
       (s.engineering, Icons.calculate),
       (s.handbook, Icons.menu_book),
       (s.liveReport, Icons.assessment),
+      (s.aiAgents, Icons.smart_toy),
       (s.adminPanel, Icons.admin_panel_settings),
     ];
 
@@ -58,6 +60,7 @@ class _AppShellState extends State<AppShell> {
       const EngineeringSuiteScreen(),
       const HandbookScreen(),
       const LiveReportScreen(),
+      const AiAgentsScreen(),
       const AdminRbacScreen(),
     ];
 
@@ -130,7 +133,7 @@ class _AppShellState extends State<AppShell> {
               child: ActionChip(
                 avatar: const Icon(Icons.verified_user, size: 16, color: NwdColors.cyan),
                 label: Text(app.currentUser.role.label(app.isArabic), style: const TextStyle(fontSize: 12)),
-                onPressed: () => setState(() => _index = 13),
+                onPressed: () => setState(() => _index = 14),
               ),
             ),
           ],

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -28,13 +29,16 @@ class UpdateInfo {
 }
 
 /// Checks GitHub Releases for new Android (.apk) and Windows (.exe) versions
-/// and triggers in-app download & installation.
+/// and triggers reliable native installation (FileProvider + REQUEST_INSTALL_PACKAGES on Android).
 class UpdaterService {
-  /// Configure your GitHub owner/repo here or via `--dart-define=NWD_GITHUB_REPO=owner/repo`.
+  static const _installerChannel = MethodChannel('com.nwd.drilling/installer');
+
   static const String githubRepo = String.fromEnvironment(
     'NWD_GITHUB_REPO',
     defaultValue: 'aliazizdbab/nwd-drilling-app',
   );
+
+  String? lastDownloadedFilePath;
 
   Future<UpdateInfo> checkForUpdate() async {
     final pkg = await PackageInfo.fromPlatform();
@@ -88,7 +92,9 @@ class UpdaterService {
     );
   }
 
-  Future<void> downloadAndInstall(
+  /// Downloads the release asset and launches the platform installer.
+  /// Returns a status message explaining whether the installer launched or Android permission is needed.
+  Future<String> downloadAndInstall(
     UpdateInfo info, {
     required void Function(double progress) onProgress,
   }) async {
@@ -102,27 +108,56 @@ class UpdaterService {
         (Platform.isAndroid ? 'nwd_update.apk' : 'nwd_setup.exe');
     final file = File('${dir.path}${Platform.pathSeparator}$fileName');
 
-    final req = http.Request('GET', Uri.parse(url));
-    final streamed = await req.send();
-    final total = streamed.contentLength ?? 0;
-    int received = 0;
-
-    final sink = file.openWrite();
-    await for (final chunk in streamed.stream) {
-      sink.add(chunk);
-      received += chunk.length;
-      if (total > 0) {
-        onProgress((received / total).clamp(0.0, 1.0));
+    // Follow redirects cleanly with http.Client
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      final streamed = await client.send(req);
+      if (streamed.statusCode != 200) {
+        throw StateError('فشل تحميل ملف التحديث (HTTP ${streamed.statusCode})');
       }
-    }
-    await sink.close();
-    onProgress(1.0);
+      final total = streamed.contentLength ?? 0;
+      int received = 0;
 
-    if (Platform.isAndroid) {
-      await OpenFilex.open(file.path);
-    } else if (Platform.isWindows) {
-      await Process.start(file.path, const [], mode: ProcessStartMode.detached);
+      final sink = file.openWrite();
+      await for (final chunk in streamed.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          onProgress((received / total).clamp(0.0, 1.0));
+        }
+      }
+      await sink.close();
+      onProgress(1.0);
+    } finally {
+      client.close();
     }
+
+    lastDownloadedFilePath = file.path;
+    return triggerInstall(file.path);
+  }
+
+  Future<String> triggerInstall(String filePath) async {
+    if (Platform.isAndroid) {
+      try {
+        final res = await _installerChannel.invokeMethod<String>('installApk', {'path': filePath});
+        if (res == 'PERMISSION_REQUIRED') {
+          return 'يرجى تفعيل خيار "السماح من هذا المصدر" في الشاشة المفتوحة ثم اضغط "تثبيت التحديث" مرة أخرى.';
+        }
+        return 'تم فتح شاشة تثبيت التحديث بنجاح.';
+      } catch (_) {
+        // Fallback to OpenFilex with explicit APK MIME type
+        final openRes = await OpenFilex.open(
+          filePath,
+          type: 'application/vnd.android.package-archive',
+        );
+        return 'حالة المثبت: ${openRes.message}';
+      }
+    } else if (Platform.isWindows) {
+      await Process.start(filePath, const [], mode: ProcessStartMode.detached);
+      return 'تم تشغيل مثبّت ويندوز بنجاح.';
+    }
+    return 'تم تحميل ملف التحديث في: $filePath';
   }
 
   static bool _isNewerVersion(String latest, String current) {

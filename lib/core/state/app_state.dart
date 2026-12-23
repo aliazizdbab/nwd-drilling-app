@@ -4,6 +4,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nwd_drilling_app/core/ai/agent_control_server.dart';
+import 'package:nwd_drilling_app/core/ai/ai_assistant_service.dart';
 import 'package:nwd_drilling_app/core/auth/user_role.dart';
 import 'package:nwd_drilling_app/core/l10n/app_strings.dart';
 import 'package:nwd_drilling_app/core/models/drilling_models.dart';
@@ -25,6 +27,8 @@ class AppState extends ChangeNotifier {
   final FirebaseService firebaseService;
   final UpdaterService updaterService;
   final WitsService witsService = WitsService();
+  final AiAssistantService aiService = AiAssistantService();
+  final AgentControlServer agentServer = AgentControlServer();
 
   bool isArabic = true;
   UnitSystem unitSystem = UnitSystem.oilfield;
@@ -103,6 +107,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     await _loadLocalStore();
+    await aiService.loadConfig();
     if (_rigs.isEmpty) {
       _seedInitialData();
       await _saveLocalStore();
@@ -506,6 +511,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     witsService.stop();
+    agentServer.stop();
     super.dispose();
   }
 }

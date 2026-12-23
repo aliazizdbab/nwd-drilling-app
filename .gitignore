@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local Android Release Keystore (never commit to git)
+/android/key.properties
+/android/keystore/
+*.jks

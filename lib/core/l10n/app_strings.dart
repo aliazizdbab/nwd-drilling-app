@@ -18,6 +18,7 @@ class AppStrings {
   String get engineering => t('الحاسبات الهندسية', 'Engineering');
   String get handbook => t('كتيب الحفار IFP', 'Handbook');
   String get liveReport => t('التقرير التفاعلي', 'Live Report');
+  String get aiAgents => t('الذكاء الاصطناعي والوكلاء', 'AI & Agents');
   String get adminPanel => t('الإدارة والصلاحيات', 'Admin & RBAC');
   String get rigsAndWells => t('الحفارات والآبار', 'Rigs & Wells');
 }

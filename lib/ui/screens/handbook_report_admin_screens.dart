@@ -453,17 +453,28 @@ class _AdminRbacScreenState extends State<AdminRbacScreen> {
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(backgroundColor: NwdColors.emerald, foregroundColor: Colors.white),
                       onPressed: () async {
+                        setState(() => _updateMsg = s.t('جارٍ تحميل التحديث...', 'Downloading update...'));
                         try {
-                          await app.updaterService.downloadAndInstall(
+                          final status = await app.updaterService.downloadAndInstall(
                             app.availableUpdate!,
                             onProgress: (p) => setState(() => _dlProgress = p),
                           );
+                          setState(() => _updateMsg = status);
                         } catch (e) {
                           setState(() => _updateMsg = e.toString());
                         }
                       },
                       icon: const Icon(Icons.download),
                       label: Text(s.t('تحميل وتثبيت الآن', 'Download & Install')),
+                    ),
+                  if (app.updaterService.lastDownloadedFilePath != null)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final status = await app.updaterService.triggerInstall(app.updaterService.lastDownloadedFilePath!);
+                        setState(() => _updateMsg = status);
+                      },
+                      icon: const Icon(Icons.install_mobile),
+                      label: Text(s.t('فتح شاشة التثبيت مرة أخرى', 'Launch Installer Again')),
                     ),
                 ],
               ),

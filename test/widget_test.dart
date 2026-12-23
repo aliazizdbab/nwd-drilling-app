@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nwd_drilling_app/core/ai/well_auditor.dart';
 import 'package:nwd_drilling_app/core/auth/user_role.dart';
+import 'package:nwd_drilling_app/core/models/drilling_models.dart';
 import 'package:nwd_drilling_app/core/services/export_service.dart';
 import 'package:nwd_drilling_app/core/services/wits_service.dart';
 
@@ -58,6 +60,30 @@ void main() {
       expect(joints[0].standNo, 1);
       expect(joints[1].notes, 'Hardband');
       expect(joints[2].lengthFt, closeTo(31.30, 0.001));
+    });
+  });
+
+  group('WellAuditor — Automated 16-Rule Input Error & Anomaly Scanner', () {
+    test('flags physically impossible TVD > MD, DP ID >= OD, and Pit Gain alarm', () {
+      final broken = WellModel.sample(id: 'w_err', rigId: 'r1').copyWith(
+        dpOdIn: 4.0,
+        dpIdIn: 4.5,
+        tvdFt: 9500,
+        holeDepthFt: 8420,
+        actualPitVolBbl: 430,
+        baselinePitVolBbl: 420,
+      );
+      final findings = WellAuditor.audit(broken);
+      final codes = findings.map((f) => f.code).toSet();
+      expect(codes, contains('GEO_DP_ID_GT_OD'));
+      expect(codes, contains('DEP_TVD_GT_MD'));
+      expect(codes, contains('WC_PIT_GAIN_ALARM'));
+    });
+
+    test('passes clean well with zero critical input errors', () {
+      final clean = WellModel.sample(id: 'w_ok', rigId: 'r1');
+      final criticals = WellAuditor.audit(clean).where((f) => f.severity == AuditSeverity.critical);
+      expect(criticals, isEmpty);
     });
   });
 }

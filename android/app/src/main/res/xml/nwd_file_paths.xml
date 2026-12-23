@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="nwd_cache" path="." />
+    <files-path name="nwd_files" path="." />
+    <external-cache-path name="nwd_ext_cache" path="." />
+    <external-files-path name="nwd_ext_files" path="." />
+</paths>
