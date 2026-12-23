@@ -14,7 +14,6 @@ class _FloatingCalculatorDialogState extends State<FloatingCalculatorDialog> {
   String _expr = '';
   String _result = '0';
 
-  // Hi-Vis Pill inputs
   final _holeCtrl = TextEditingController(text: '8.5');
   final _dpOdCtrl = TextEditingController(text: '5.0');
   final _dpIdCtrl = TextEditingController(text: '4.276');
@@ -25,13 +24,9 @@ class _FloatingCalculatorDialogState extends State<FloatingCalculatorDialog> {
 
   @override
   void dispose() {
-    _holeCtrl.dispose();
-    _dpOdCtrl.dispose();
-    _dpIdCtrl.dispose();
-    _pillVolCtrl.dispose();
-    _depthCtrl.dispose();
-    _pumpOutCtrl.dispose();
-    _spmCtrl.dispose();
+    for (final c in [_holeCtrl, _dpOdCtrl, _dpIdCtrl, _pillVolCtrl, _depthCtrl, _pumpOutCtrl, _spmCtrl]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -42,42 +37,28 @@ class _FloatingCalculatorDialogState extends State<FloatingCalculatorDialog> {
         _result = '0';
       } else if (key == '⌫') {
         if (_expr.isNotEmpty) _expr = _expr.substring(0, _expr.length - 1);
+      } else if (key == '±') {
+        if (_expr.startsWith('-')) {
+          _expr = _expr.substring(1);
+        } else if (_expr.isNotEmpty) {
+          _expr = '-$_expr';
+        }
       } else if (key == '=') {
-        _result = _evalSimple(_expr);
+        _result = _evalExpr(_expr);
       } else {
         _expr += key;
       }
     });
   }
 
-  String _evalSimple(String raw) {
+  /// Recursive descent parser supporting +, -, *, /, unary minus, and parentheses ().
+  String _evalExpr(String raw) {
     try {
-      final clean = raw.replaceAll('×', '*').replaceAll('÷', '/').replaceAll('−', '-');
-      final tokens = RegExp(r'(\d+\.?\d*|[+\-*/])').allMatches(clean).map((m) => m.group(0)!).toList();
-      if (tokens.isEmpty) return '0';
-      // Pass 1: * and /
-      final pass1 = <String>[];
-      int i = 0;
-      while (i < tokens.length) {
-        if ((tokens[i] == '*' || tokens[i] == '/') && pass1.isNotEmpty && i + 1 < tokens.length) {
-          final a = double.parse(pass1.removeLast());
-          final b = double.parse(tokens[i + 1]);
-          final r = tokens[i] == '*' ? a * b : (b == 0 ? double.nan : a / b);
-          pass1.add(r.toString());
-          i += 2;
-        } else {
-          pass1.add(tokens[i]);
-          i++;
-        }
-      }
-      // Pass 2: + and -
-      double acc = double.parse(pass1.first);
-      for (int j = 1; j + 1 < pass1.length; j += 2) {
-        final b = double.parse(pass1[j + 1]);
-        if (pass1[j] == '+') acc += b;
-        if (pass1[j] == '-') acc -= b;
-      }
-      return acc.isNaN ? 'Error' : acc.toStringAsFixed(acc.truncateToDouble() == acc ? 0 : 4);
+      final clean = raw.replaceAll('×', '*').replaceAll('÷', '/').replaceAll('−', '-').replaceAll(' ', '');
+      if (clean.isEmpty) return '0';
+      final v = _ExprParser(clean).parseExpression();
+      if (v.isNaN || v.isInfinite) return 'Error';
+      return v.truncateToDouble() == v ? v.toStringAsFixed(0) : v.toStringAsFixed(4);
     } catch (_) {
       return 'Error';
     }
@@ -122,17 +103,19 @@ class _FloatingCalculatorDialogState extends State<FloatingCalculatorDialog> {
   }
 
   Widget _buildNumericCalc() {
-    const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', 'C', '0', '.', '+', '⌫', '='];
+    const keys = [
+      'C', '⌫', '(', ')',
+      '7', '8', '9', '÷',
+      '4', '5', '6', '×',
+      '1', '2', '3', '−',
+      '±', '0', '.', '+',
+    ];
     return Column(
       children: [
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: NwdColors.bg,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: NwdColors.border),
-          ),
+          decoration: BoxDecoration(color: NwdColors.bg, borderRadius: BorderRadius.circular(10), border: Border.all(color: NwdColors.border)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -148,19 +131,28 @@ class _FloatingCalculatorDialogState extends State<FloatingCalculatorDialog> {
           shrinkWrap: true,
           mainAxisSpacing: 8,
           crossAxisSpacing: 8,
-          childAspectRatio: 1.5,
+          childAspectRatio: 1.55,
           physics: const NeverScrollableScrollPhysics(),
           children: keys.map((k) {
-            final isOp = '÷×−+='.contains(k);
+            final isOp = '÷×−+()C⌫±'.contains(k);
             return ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: k == '=' ? NwdColors.cyan : (isOp ? NwdColors.surfaceElevated : NwdColors.bg),
-                foregroundColor: k == '=' ? NwdColors.bg : NwdColors.textPrimary,
+                backgroundColor: isOp ? NwdColors.surfaceElevated : NwdColors.bg,
+                foregroundColor: NwdColors.textPrimary,
               ),
               onPressed: () => _press(k),
-              child: Text(k, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              child: Text(k, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             );
           }).toList(),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: NwdColors.cyan, foregroundColor: NwdColors.bg),
+            onPressed: () => _press('='),
+            child: const Text('=', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          ),
         ),
       ],
     );
@@ -228,5 +220,53 @@ class _FloatingCalculatorDialogState extends State<FloatingCalculatorDialog> {
         onChanged: (_) => setState(() {}),
       ),
     );
+  }
+}
+
+class _ExprParser {
+  final String s;
+  int pos = 0;
+  _ExprParser(this.s);
+
+  double parseExpression() {
+    double val = parseTerm();
+    while (pos < s.length && (s[pos] == '+' || s[pos] == '-')) {
+      final op = s[pos++];
+      final right = parseTerm();
+      val = op == '+' ? val + right : val - right;
+    }
+    return val;
+  }
+
+  double parseTerm() {
+    double val = parseFactor();
+    while (pos < s.length && (s[pos] == '*' || s[pos] == '/')) {
+      final op = s[pos++];
+      final right = parseFactor();
+      val = op == '*' ? val * right : (right == 0 ? double.nan : val / right);
+    }
+    return val;
+  }
+
+  double parseFactor() {
+    if (pos < s.length && s[pos] == '-') {
+      pos++;
+      return -parseFactor();
+    }
+    if (pos < s.length && s[pos] == '+') {
+      pos++;
+      return parseFactor();
+    }
+    if (pos < s.length && s[pos] == '(') {
+      pos++;
+      final v = parseExpression();
+      if (pos < s.length && s[pos] == ')') pos++;
+      return v;
+    }
+    final start = pos;
+    while (pos < s.length && RegExp(r'[0-9.]').hasMatch(s[pos])) {
+      pos++;
+    }
+    return double.parse(s.substring(start, pos));
   }
 }

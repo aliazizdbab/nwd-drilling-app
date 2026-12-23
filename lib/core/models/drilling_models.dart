@@ -23,6 +23,18 @@ class TallyJoint {
     this.notes = '',
   });
 
+  TallyJoint copyWith({int? standNo, int? jointNo, double? lengthFt, String? notes}) => TallyJoint(
+        id: id,
+        standNo: standNo ?? this.standNo,
+        jointNo: jointNo ?? this.jointNo,
+        pipeName: pipeName,
+        odIn: odIn,
+        idIn: idIn,
+        weightLbFt: weightLbFt,
+        lengthFt: lengthFt ?? this.lengthFt,
+        notes: notes ?? this.notes,
+      );
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'standNo': standNo,
@@ -39,7 +51,7 @@ class TallyJoint {
         id: (j['id'] ?? '').toString(),
         standNo: (j['standNo'] as num?)?.toInt() ?? 1,
         jointNo: (j['jointNo'] as num?)?.toInt() ?? 1,
-        pipeName: (j['pipeName'] ?? '5" DP 19.5#').toString(),
+        pipeName: (j['pipeName'] ?? '5" DP 19.50#').toString(),
         odIn: (j['odIn'] as num?)?.toDouble() ?? 5.0,
         idIn: (j['idIn'] as num?)?.toDouble() ?? 4.276,
         weightLbFt: (j['weightLbFt'] as num?)?.toDouble() ?? 19.5,
@@ -58,6 +70,7 @@ class BhaComponent {
   final double weightLbFt;
   final double lengthFt;
   final String connection;
+  final double pressureDropPsi;
 
   const BhaComponent({
     required this.id,
@@ -69,7 +82,21 @@ class BhaComponent {
     required this.weightLbFt,
     required this.lengthFt,
     this.connection = '',
+    this.pressureDropPsi = 0.0,
   });
+
+  BhaComponent copyWith({int? qty, double? lengthFt}) => BhaComponent(
+        id: id,
+        name: name,
+        category: category,
+        qty: qty ?? this.qty,
+        odIn: odIn,
+        idIn: idIn,
+        weightLbFt: weightLbFt,
+        lengthFt: lengthFt ?? this.lengthFt,
+        connection: connection,
+        pressureDropPsi: pressureDropPsi,
+      );
 
   double get totalLengthFt => lengthFt * qty;
   double get airWeightKlb => (totalLengthFt * weightLbFt) / 1000.0;
@@ -86,6 +113,7 @@ class BhaComponent {
         'weightLbFt': weightLbFt,
         'lengthFt': lengthFt,
         'connection': connection,
+        'pressureDropPsi': pressureDropPsi,
       };
 
   factory BhaComponent.fromJson(Map<String, dynamic> j) => BhaComponent(
@@ -98,6 +126,27 @@ class BhaComponent {
         weightLbFt: (j['weightLbFt'] as num?)?.toDouble() ?? 91.6,
         lengthFt: (j['lengthFt'] as num?)?.toDouble() ?? 30.5,
         connection: (j['connection'] ?? '').toString(),
+        pressureDropPsi: (j['pressureDropPsi'] as num?)?.toDouble() ?? 0.0,
+      );
+}
+
+class SurveyStation {
+  final double mdFt;
+  final double incDeg;
+  final double aziDeg;
+
+  const SurveyStation({
+    required this.mdFt,
+    required this.incDeg,
+    required this.aziDeg,
+  });
+
+  Map<String, dynamic> toJson() => {'mdFt': mdFt, 'incDeg': incDeg, 'aziDeg': aziDeg};
+
+  factory SurveyStation.fromJson(Map<String, dynamic> j) => SurveyStation(
+        mdFt: (j['mdFt'] as num?)?.toDouble() ?? 0.0,
+        incDeg: (j['incDeg'] as num?)?.toDouble() ?? 0.0,
+        aziDeg: (j['aziDeg'] as num?)?.toDouble() ?? 0.0,
       );
 }
 
@@ -139,6 +188,30 @@ class TripEntry {
       );
 }
 
+class TripReasonRecord {
+  final DateTime timestamp;
+  final double depthFt;
+  final String reason;
+
+  const TripReasonRecord({
+    required this.timestamp,
+    required this.depthFt,
+    required this.reason,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'timestamp': timestamp.toIso8601String(),
+        'depthFt': depthFt,
+        'reason': reason,
+      };
+
+  factory TripReasonRecord.fromJson(Map<String, dynamic> j) => TripReasonRecord(
+        timestamp: DateTime.tryParse(j['timestamp']?.toString() ?? '') ?? DateTime.now(),
+        depthFt: (j['depthFt'] as num?)?.toDouble() ?? 0.0,
+        reason: (j['reason'] ?? '').toString(),
+      );
+}
+
 class PumpLogEntry {
   final DateTime startTime;
   final DateTime endTime;
@@ -155,6 +228,8 @@ class PumpLogEntry {
     required this.volumeBbl,
     required this.cumVolumeBbl,
   });
+
+  Duration get duration => endTime.difference(startTime);
 
   Map<String, dynamic> toJson() => {
         'startTime': startTime.toIso8601String(),
@@ -227,9 +302,30 @@ class AlertLimits {
   final double maxAvFtMin;
   final double maxPumpSpm;
   final double tripToleranceBbl;
+  final double shoeProximityFt;
+  final double bottomProximityFt;
+  final int maxStillMinutes;
   final int flowCheckIntervalMin;
   final bool soundEnabled;
   final bool vibrationEnabled;
+  final Map<String, bool> enabledRules;
+
+  static const Map<String, bool> defaultRules = {
+    'flow': true,
+    'pit': true,
+    'hl': true,
+    'spp': true,
+    'still': true,
+    'fc_due': true,
+    'trip_fill': true,
+    'shoe_prox': true,
+    'bottom_prox': true,
+    'pump_max': true,
+    'twob': true,
+    'tg': true,
+    'av_min': true,
+    'av_max': true,
+  };
 
   const AlertLimits({
     this.maxPitGainBbl = 5.0,
@@ -239,10 +335,16 @@ class AlertLimits {
     this.maxAvFtMin = 240.0,
     this.maxPumpSpm = 120.0,
     this.tripToleranceBbl = 1.5,
+    this.shoeProximityFt = 100.0,
+    this.bottomProximityFt = 60.0,
+    this.maxStillMinutes = 10,
     this.flowCheckIntervalMin = 30,
     this.soundEnabled = true,
     this.vibrationEnabled = true,
+    this.enabledRules = defaultRules,
   });
+
+  bool isRuleOn(String key) => enabledRules[key] ?? true;
 
   AlertLimits copyWith({
     double? maxPitGainBbl,
@@ -252,9 +354,13 @@ class AlertLimits {
     double? maxAvFtMin,
     double? maxPumpSpm,
     double? tripToleranceBbl,
+    double? shoeProximityFt,
+    double? bottomProximityFt,
+    int? maxStillMinutes,
     int? flowCheckIntervalMin,
     bool? soundEnabled,
     bool? vibrationEnabled,
+    Map<String, bool>? enabledRules,
   }) =>
       AlertLimits(
         maxPitGainBbl: maxPitGainBbl ?? this.maxPitGainBbl,
@@ -264,9 +370,13 @@ class AlertLimits {
         maxAvFtMin: maxAvFtMin ?? this.maxAvFtMin,
         maxPumpSpm: maxPumpSpm ?? this.maxPumpSpm,
         tripToleranceBbl: tripToleranceBbl ?? this.tripToleranceBbl,
+        shoeProximityFt: shoeProximityFt ?? this.shoeProximityFt,
+        bottomProximityFt: bottomProximityFt ?? this.bottomProximityFt,
+        maxStillMinutes: maxStillMinutes ?? this.maxStillMinutes,
         flowCheckIntervalMin: flowCheckIntervalMin ?? this.flowCheckIntervalMin,
         soundEnabled: soundEnabled ?? this.soundEnabled,
         vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
+        enabledRules: enabledRules ?? this.enabledRules,
       );
 
   Map<String, dynamic> toJson() => {
@@ -277,9 +387,13 @@ class AlertLimits {
         'maxAvFtMin': maxAvFtMin,
         'maxPumpSpm': maxPumpSpm,
         'tripToleranceBbl': tripToleranceBbl,
+        'shoeProximityFt': shoeProximityFt,
+        'bottomProximityFt': bottomProximityFt,
+        'maxStillMinutes': maxStillMinutes,
         'flowCheckIntervalMin': flowCheckIntervalMin,
         'soundEnabled': soundEnabled,
         'vibrationEnabled': vibrationEnabled,
+        'enabledRules': enabledRules,
       };
 
   factory AlertLimits.fromJson(Map<String, dynamic> j) => AlertLimits(
@@ -290,9 +404,17 @@ class AlertLimits {
         maxAvFtMin: (j['maxAvFtMin'] as num?)?.toDouble() ?? 240.0,
         maxPumpSpm: (j['maxPumpSpm'] as num?)?.toDouble() ?? 120.0,
         tripToleranceBbl: (j['tripToleranceBbl'] as num?)?.toDouble() ?? 1.5,
+        shoeProximityFt: (j['shoeProximityFt'] as num?)?.toDouble() ?? 100.0,
+        bottomProximityFt: (j['bottomProximityFt'] as num?)?.toDouble() ?? 60.0,
+        maxStillMinutes: (j['maxStillMinutes'] as num?)?.toInt() ?? 10,
         flowCheckIntervalMin: (j['flowCheckIntervalMin'] as num?)?.toInt() ?? 30,
         soundEnabled: (j['soundEnabled'] as bool?) ?? true,
         vibrationEnabled: (j['vibrationEnabled'] as bool?) ?? true,
+        enabledRules: j['enabledRules'] is Map
+            ? Map<String, bool>.from(
+                (j['enabledRules'] as Map).map((k, v) => MapEntry(k.toString(), v == true)),
+              )
+            : defaultRules,
       );
 }
 
@@ -347,6 +469,7 @@ class WellModel {
   final double standLengthFt;
   final double holeSizeIn;
   final double washoutPct;
+  final String washoutMode; // vol | dia
   final double casingIdIn;
   final double dpOdIn;
   final double dpIdIn;
@@ -362,16 +485,31 @@ class WellModel {
   final double pumpEffPct;
   final double spm;
   final List<double> bitNozzles32;
+  final double motorPressureDropPsi;
+  final double surfaceRpm;
+  final double motorRevPerGal;
+  final double sppCorrectionPct;
+  // Supervisor Driller Rig System settings
+  final String rigSystem; // Top Drive | Kelly
   final double blockWeightKlb;
+  final double topDriveWeightKlb;
+  final double kellyWeightKlb;
+  final double hookLoadOffsetKlb;
   final double targetWobKlb;
+  final double actualWobKlb;
+  final double actualPitVolBbl;
+  final double baselinePitVolBbl;
+  final int bitRunNo;
   final bool isApprovedLocked;
   final String? approvedBy;
   final DateTime updatedAt;
   final List<TallyJoint> tally;
   final List<BhaComponent> bha;
   final List<TripEntry> tripSheet;
+  final List<TripReasonRecord> tripLog;
   final List<PumpLogEntry> pumpLogs;
   final List<JournalEntry> journal;
+  final List<SurveyStation> surveyStations;
   final AlertLimits alertLimits;
 
   const WellModel({
@@ -389,6 +527,7 @@ class WellModel {
     this.standLengthFt = 93.0,
     this.holeSizeIn = 8.5,
     this.washoutPct = 5.0,
+    this.washoutMode = 'vol',
     this.casingIdIn = 8.681,
     this.dpOdIn = 5.0,
     this.dpIdIn = 4.276,
@@ -404,22 +543,42 @@ class WellModel {
     this.pumpEffPct = 95.0,
     this.spm = 75.0,
     this.bitNozzles32 = const [13, 13, 13],
-    this.blockWeightKlb = 45.0,
+    this.motorPressureDropPsi = 220.0,
+    this.surfaceRpm = 60.0,
+    this.motorRevPerGal = 0.28,
+    this.sppCorrectionPct = 100.0,
+    this.rigSystem = 'Top Drive',
+    this.blockWeightKlb = 30.0,
+    this.topDriveWeightKlb = 18.0,
+    this.kellyWeightKlb = 6.0,
+    this.hookLoadOffsetKlb = 0.0,
     this.targetWobKlb = 25.0,
+    this.actualWobKlb = 22.0,
+    this.actualPitVolBbl = 420.0,
+    this.baselinePitVolBbl = 420.0,
+    this.bitRunNo = 1,
     this.isApprovedLocked = false,
     this.approvedBy,
     required this.updatedAt,
     this.tally = const [],
     this.bha = const [],
     this.tripSheet = const [],
+    this.tripLog = const [],
     this.pumpLogs = const [],
     this.journal = const [],
+    this.surveyStations = const [
+      SurveyStation(mdFt: 0, incDeg: 0, aziDeg: 0),
+      SurveyStation(mdFt: 3000, incDeg: 0, aziDeg: 0),
+      SurveyStation(mdFt: 5200, incDeg: 8.5, aziDeg: 115),
+      SurveyStation(mdFt: 8420, incDeg: 14.0, aziDeg: 120),
+    ],
     this.alertLimits = const AlertLimits(),
   });
 
   // Computed Engineering Properties
   double get bhaLengthFt => bha.fold(0.0, (s, c) => s + c.totalLengthFt);
   double get bhaAirWeightKlb => bha.fold(0.0, (s, c) => s + c.airWeightKlb);
+  double get maxBhaOdIn => bha.isEmpty ? dpOdIn : bha.map((c) => c.odIn).reduce((a, b) => a > b ? a : b);
   double get tallyLengthFt => tally.fold(0.0, (s, j) => s + j.lengthFt);
   double get totalStringLengthFt => bhaLengthFt + tallyLengthFt;
   double get dpLengthInHoleFt => (currentBitDepthFt - bhaLengthFt).clamp(0.0, currentBitDepthFt);
@@ -427,7 +586,12 @@ class WellModel {
   double get totalAirWeightKlb => bhaAirWeightKlb + dpAirWeightKlb;
   double get buoyancyFactor => DrillingEquations.buoyancyFactor(mudWeightPpg);
   double get buoyedStringWeightKlb => totalAirWeightKlb * buoyancyFactor;
-  double get estimatedHookLoadKlb => buoyedStringWeightKlb + blockWeightKlb;
+  double get travelingHardwareKlb =>
+      blockWeightKlb + (rigSystem == 'Top Drive' ? topDriveWeightKlb : kellyWeightKlb);
+  double get estimatedHookLoadKlb => buoyedStringWeightKlb + travelingHardwareKlb + hookLoadOffsetKlb;
+  double get pitDiffBbl => actualPitVolBbl - baselinePitVolBbl;
+  double get remainingStandsToTd =>
+      standLengthFt > 0 ? ((targetDepthFt - holeDepthFt).clamp(0.0, double.infinity) / standLengthFt) : 0.0;
 
   double get pumpOutputBblPerStk => pumpType == 'Duplex'
       ? DrillingEquations.duplexPumpOutputBblPerStk(
@@ -442,21 +606,17 @@ class WellModel {
           efficiencyPercent: pumpEffPct,
         );
 
-  double get flowRateGpm => DrillingEquations.flowRateGpm(
-        pumpOutputBblPerStk: pumpOutputBblPerStk,
-        spm: spm,
-      );
+  double get flowRateGpm => DrillingEquations.flowRateGpm(pumpOutputBblPerStk: pumpOutputBblPerStk, spm: spm);
+  double get totalBitRpm => surfaceRpm + (motorRevPerGal * flowRateGpm);
 
   double get dpCapacityBblPerFt => DrillingEquations.capacityBblPerFt(dpIdIn);
   double get openHoleAnnCapBblPerFt => DrillingEquations.annularCapacityWithWashout(
         holeIdIn: holeSizeIn,
         pipeOdIn: dpOdIn,
         washoutPercent: washoutPct,
+        washoutMode: washoutMode,
       );
-  double get casedAnnCapBblPerFt => DrillingEquations.annularCapacityBblPerFt(
-        casingIdIn,
-        dpOdIn,
-      );
+  double get casedAnnCapBblPerFt => DrillingEquations.annularCapacityBblPerFt(casingIdIn, dpOdIn);
 
   double get stringVolumeBbl =>
       (dpLengthInHoleFt * dpCapacityBblPerFt) +
@@ -468,10 +628,8 @@ class WellModel {
     return (casedLen * casedAnnCapBblPerFt) + (openLen * openHoleAnnCapBblPerFt);
   }
 
-  double get surfaceToBitStrokes =>
-      DrillingEquations.strokesForVolume(stringVolumeBbl, pumpOutputBblPerStk);
-  double get bottomsUpStrokes =>
-      DrillingEquations.strokesForVolume(annularVolumeBbl, pumpOutputBblPerStk);
+  double get surfaceToBitStrokes => DrillingEquations.strokesForVolume(stringVolumeBbl, pumpOutputBblPerStk);
+  double get bottomsUpStrokes => DrillingEquations.strokesForVolume(annularVolumeBbl, pumpOutputBblPerStk);
   double get totalCircStrokes => surfaceToBitStrokes + bottomsUpStrokes;
 
   double get annularVelocityFtMin => DrillingEquations.annularVelocityFtPerMin(
@@ -486,21 +644,44 @@ class WellModel {
         mudWeightPpg: mudWeightPpg,
         tfaSqIn: tfaSqIn,
       );
-  double get annularPressureLossPsi => DrillingEquations.binghamAnnularPressureLossPsi(
+
+  SppBreakdownResult get sppBreakdown => DrillingEquations.calculateSppBreakdown(
+        flowRateGpm: flowRateGpm,
+        mudWeightPpg: mudWeightPpg,
         pvCp: pvCp,
         ypLbf100SqFt: ypLbf100,
-        avFtMin: annularVelocityFtMin,
+        dpIdIn: dpIdIn,
+        dpOdIn: dpOdIn,
         holeIdIn: holeSizeIn,
-        pipeOdIn: dpOdIn,
-        lengthFt: currentBitDepthFt,
+        depthFt: currentBitDepthFt,
+        tfaSqIn: tfaSqIn,
+        motorPressureDropPsi: motorPressureDropPsi,
+        correctionFactorPct: sppCorrectionPct,
       );
+
+  FlowAdvisorResult get flowAdvisor => DrillingEquations.calculateFlowAdvisor(
+        holeIdIn: holeSizeIn,
+        casingIdIn: casingIdIn,
+        dpOdIn: dpOdIn,
+        maxBhaOdIn: maxBhaOdIn,
+        pumpOutputBblPerStk: pumpOutputBblPerStk,
+        currentGpm: flowRateGpm,
+        avMinFtMin: alertLimits.minAvFtMin,
+        avMaxFtMin: alertLimits.maxAvFtMin,
+        hasMudMotor: bha.any((c) => c.category == 'Motor'),
+      );
+
+  double get annularPressureLossPsi => sppBreakdown.annularLossPsi;
   double get ecdPpg => DrillingEquations.ecdPpg(
         mudWeightPpg: mudWeightPpg,
         annularPressureLossPsi: annularPressureLossPsi,
         tvdFt: tvdFt,
       );
-  double get hydrostaticPressurePsi =>
-      DrillingEquations.hydrostaticPressurePsi(mudWeightPpg, tvdFt);
+  double get hydrostaticPressurePsi => DrillingEquations.hydrostaticPressurePsi(mudWeightPpg, tvdFt);
+
+  List<CumulativeSurveyRow> get cumulativeTrajectory => DrillingEquations.computeCumulativeTrajectory(
+        surveyStations.map((s) => (s.mdFt, s.incDeg, s.aziDeg)).toList(),
+      );
 
   WellModel copyWith({
     String? name,
@@ -515,6 +696,7 @@ class WellModel {
     double? standLengthFt,
     double? holeSizeIn,
     double? washoutPct,
+    String? washoutMode,
     double? casingIdIn,
     double? dpOdIn,
     double? dpIdIn,
@@ -530,16 +712,30 @@ class WellModel {
     double? pumpEffPct,
     double? spm,
     List<double>? bitNozzles32,
+    double? motorPressureDropPsi,
+    double? surfaceRpm,
+    double? motorRevPerGal,
+    double? sppCorrectionPct,
+    String? rigSystem,
     double? blockWeightKlb,
+    double? topDriveWeightKlb,
+    double? kellyWeightKlb,
+    double? hookLoadOffsetKlb,
     double? targetWobKlb,
+    double? actualWobKlb,
+    double? actualPitVolBbl,
+    double? baselinePitVolBbl,
+    int? bitRunNo,
     bool? isApprovedLocked,
     String? approvedBy,
     DateTime? updatedAt,
     List<TallyJoint>? tally,
     List<BhaComponent>? bha,
     List<TripEntry>? tripSheet,
+    List<TripReasonRecord>? tripLog,
     List<PumpLogEntry>? pumpLogs,
     List<JournalEntry>? journal,
+    List<SurveyStation>? surveyStations,
     AlertLimits? alertLimits,
   }) {
     return WellModel(
@@ -557,6 +753,7 @@ class WellModel {
       standLengthFt: standLengthFt ?? this.standLengthFt,
       holeSizeIn: holeSizeIn ?? this.holeSizeIn,
       washoutPct: washoutPct ?? this.washoutPct,
+      washoutMode: washoutMode ?? this.washoutMode,
       casingIdIn: casingIdIn ?? this.casingIdIn,
       dpOdIn: dpOdIn ?? this.dpOdIn,
       dpIdIn: dpIdIn ?? this.dpIdIn,
@@ -572,16 +769,30 @@ class WellModel {
       pumpEffPct: pumpEffPct ?? this.pumpEffPct,
       spm: spm ?? this.spm,
       bitNozzles32: bitNozzles32 ?? this.bitNozzles32,
+      motorPressureDropPsi: motorPressureDropPsi ?? this.motorPressureDropPsi,
+      surfaceRpm: surfaceRpm ?? this.surfaceRpm,
+      motorRevPerGal: motorRevPerGal ?? this.motorRevPerGal,
+      sppCorrectionPct: sppCorrectionPct ?? this.sppCorrectionPct,
+      rigSystem: rigSystem ?? this.rigSystem,
       blockWeightKlb: blockWeightKlb ?? this.blockWeightKlb,
+      topDriveWeightKlb: topDriveWeightKlb ?? this.topDriveWeightKlb,
+      kellyWeightKlb: kellyWeightKlb ?? this.kellyWeightKlb,
+      hookLoadOffsetKlb: hookLoadOffsetKlb ?? this.hookLoadOffsetKlb,
       targetWobKlb: targetWobKlb ?? this.targetWobKlb,
+      actualWobKlb: actualWobKlb ?? this.actualWobKlb,
+      actualPitVolBbl: actualPitVolBbl ?? this.actualPitVolBbl,
+      baselinePitVolBbl: baselinePitVolBbl ?? this.baselinePitVolBbl,
+      bitRunNo: bitRunNo ?? this.bitRunNo,
       isApprovedLocked: isApprovedLocked ?? this.isApprovedLocked,
       approvedBy: approvedBy ?? this.approvedBy,
       updatedAt: updatedAt ?? DateTime.now(),
       tally: tally ?? this.tally,
       bha: bha ?? this.bha,
       tripSheet: tripSheet ?? this.tripSheet,
+      tripLog: tripLog ?? this.tripLog,
       pumpLogs: pumpLogs ?? this.pumpLogs,
       journal: journal ?? this.journal,
+      surveyStations: surveyStations ?? this.surveyStations,
       alertLimits: alertLimits ?? this.alertLimits,
     );
   }
@@ -601,6 +812,7 @@ class WellModel {
         'standLengthFt': standLengthFt,
         'holeSizeIn': holeSizeIn,
         'washoutPct': washoutPct,
+        'washoutMode': washoutMode,
         'casingIdIn': casingIdIn,
         'dpOdIn': dpOdIn,
         'dpIdIn': dpIdIn,
@@ -616,16 +828,30 @@ class WellModel {
         'pumpEffPct': pumpEffPct,
         'spm': spm,
         'bitNozzles32': bitNozzles32,
+        'motorPressureDropPsi': motorPressureDropPsi,
+        'surfaceRpm': surfaceRpm,
+        'motorRevPerGal': motorRevPerGal,
+        'sppCorrectionPct': sppCorrectionPct,
+        'rigSystem': rigSystem,
         'blockWeightKlb': blockWeightKlb,
+        'topDriveWeightKlb': topDriveWeightKlb,
+        'kellyWeightKlb': kellyWeightKlb,
+        'hookLoadOffsetKlb': hookLoadOffsetKlb,
         'targetWobKlb': targetWobKlb,
+        'actualWobKlb': actualWobKlb,
+        'actualPitVolBbl': actualPitVolBbl,
+        'baselinePitVolBbl': baselinePitVolBbl,
+        'bitRunNo': bitRunNo,
         'isApprovedLocked': isApprovedLocked,
         'approvedBy': approvedBy,
         'updatedAt': updatedAt.toIso8601String(),
         'tally': tally.map((e) => e.toJson()).toList(),
         'bha': bha.map((e) => e.toJson()).toList(),
         'tripSheet': tripSheet.map((e) => e.toJson()).toList(),
+        'tripLog': tripLog.map((e) => e.toJson()).toList(),
         'pumpLogs': pumpLogs.map((e) => e.toJson()).toList(),
         'journal': journal.map((e) => e.toJson()).toList(),
+        'surveyStations': surveyStations.map((e) => e.toJson()).toList(),
         'alertLimits': alertLimits.toJson(),
       };
 
@@ -644,6 +870,7 @@ class WellModel {
         standLengthFt: (j['standLengthFt'] as num?)?.toDouble() ?? 93.0,
         holeSizeIn: (j['holeSizeIn'] as num?)?.toDouble() ?? 8.5,
         washoutPct: (j['washoutPct'] as num?)?.toDouble() ?? 5.0,
+        washoutMode: (j['washoutMode'] ?? 'vol').toString(),
         casingIdIn: (j['casingIdIn'] as num?)?.toDouble() ?? 8.681,
         dpOdIn: (j['dpOdIn'] as num?)?.toDouble() ?? 5.0,
         dpIdIn: (j['dpIdIn'] as num?)?.toDouble() ?? 4.276,
@@ -661,8 +888,20 @@ class WellModel {
         bitNozzles32: (j['bitNozzles32'] as List<dynamic>? ?? const [13, 13, 13])
             .map((e) => (e as num).toDouble())
             .toList(),
-        blockWeightKlb: (j['blockWeightKlb'] as num?)?.toDouble() ?? 45.0,
+        motorPressureDropPsi: (j['motorPressureDropPsi'] as num?)?.toDouble() ?? 220.0,
+        surfaceRpm: (j['surfaceRpm'] as num?)?.toDouble() ?? 60.0,
+        motorRevPerGal: (j['motorRevPerGal'] as num?)?.toDouble() ?? 0.28,
+        sppCorrectionPct: (j['sppCorrectionPct'] as num?)?.toDouble() ?? 100.0,
+        rigSystem: (j['rigSystem'] ?? 'Top Drive').toString(),
+        blockWeightKlb: (j['blockWeightKlb'] as num?)?.toDouble() ?? 30.0,
+        topDriveWeightKlb: (j['topDriveWeightKlb'] as num?)?.toDouble() ?? 18.0,
+        kellyWeightKlb: (j['kellyWeightKlb'] as num?)?.toDouble() ?? 6.0,
+        hookLoadOffsetKlb: (j['hookLoadOffsetKlb'] as num?)?.toDouble() ?? 0.0,
         targetWobKlb: (j['targetWobKlb'] as num?)?.toDouble() ?? 25.0,
+        actualWobKlb: (j['actualWobKlb'] as num?)?.toDouble() ?? 22.0,
+        actualPitVolBbl: (j['actualPitVolBbl'] as num?)?.toDouble() ?? 420.0,
+        baselinePitVolBbl: (j['baselinePitVolBbl'] as num?)?.toDouble() ?? 420.0,
+        bitRunNo: (j['bitRunNo'] as num?)?.toInt() ?? 1,
         isApprovedLocked: (j['isApprovedLocked'] as bool?) ?? false,
         approvedBy: j['approvedBy']?.toString(),
         updatedAt: DateTime.tryParse(j['updatedAt']?.toString() ?? '') ?? DateTime.now(),
@@ -675,18 +914,31 @@ class WellModel {
         tripSheet: (j['tripSheet'] as List<dynamic>? ?? const [])
             .map((e) => TripEntry.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        tripLog: (j['tripLog'] as List<dynamic>? ?? const [])
+            .map((e) => TripReasonRecord.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
         pumpLogs: (j['pumpLogs'] as List<dynamic>? ?? const [])
             .map((e) => PumpLogEntry.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
         journal: (j['journal'] as List<dynamic>? ?? const [])
             .map((e) => JournalEntry.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        surveyStations: (j['surveyStations'] as List<dynamic>? ?? const [])
+                .isEmpty
+            ? const [
+                SurveyStation(mdFt: 0, incDeg: 0, aziDeg: 0),
+                SurveyStation(mdFt: 3000, incDeg: 0, aziDeg: 0),
+                SurveyStation(mdFt: 5200, incDeg: 8.5, aziDeg: 115),
+                SurveyStation(mdFt: 8420, incDeg: 14.0, aziDeg: 120),
+              ]
+            : (j['surveyStations'] as List<dynamic>)
+                .map((e) => SurveyStation.fromJson(Map<String, dynamic>.from(e as Map)))
+                .toList(),
         alertLimits: j['alertLimits'] is Map
             ? AlertLimits.fromJson(Map<String, dynamic>.from(j['alertLimits'] as Map))
             : const AlertLimits(),
       );
 
-  /// Realistic pre-loaded sample well for immediate field/demo readiness.
   static WellModel sample({required String id, required String rigId, String name = 'NWD-42A'}) {
     return WellModel(
       id: id,
@@ -696,7 +948,7 @@ class WellModel {
       updatedAt: DateTime.now(),
       bha: const [
         BhaComponent(id: 'b1', name: '8 1/2" PDC Bit', category: 'Bit', qty: 1, odIn: 8.5, idIn: 2.5, weightLbFt: 120, lengthFt: 1.0, connection: '4 1/2 Reg'),
-        BhaComponent(id: 'b2', name: '6 3/4" Mud Motor', category: 'Motor', qty: 1, odIn: 6.75, idIn: 2.813, weightLbFt: 95, lengthFt: 28.5, connection: '4 1/2 IF'),
+        BhaComponent(id: 'b2', name: '6 3/4" Mud Motor', category: 'Motor', qty: 1, odIn: 6.75, idIn: 2.813, weightLbFt: 95, lengthFt: 28.5, connection: '4 1/2 IF', pressureDropPsi: 220),
         BhaComponent(id: 'b3', name: '8 1/2" Stabilizer', category: 'Stab', qty: 1, odIn: 8.5, idIn: 2.813, weightLbFt: 110, lengthFt: 5.5, connection: 'NC46'),
         BhaComponent(id: 'b4', name: 'MWD / LWD Collar', category: 'MWD', qty: 1, odIn: 6.75, idIn: 2.813, weightLbFt: 92, lengthFt: 31.0, connection: 'NC50'),
         BhaComponent(id: 'b5', name: '6 1/2" Drill Collar', category: 'DC', qty: 6, odIn: 6.5, idIn: 2.813, weightLbFt: 91.6, lengthFt: 30.5, connection: 'NC46'),
@@ -709,7 +961,7 @@ class WellModel {
           id: 't_${i + 1}',
           standNo: (i ~/ 3) + 1,
           jointNo: i + 1,
-          pipeName: '5" DP 19.50#',
+          pipeName: '5" DP 19.50# (IFP B11)',
           odIn: 5.0,
           idIn: 4.276,
           weightLbFt: 19.5,

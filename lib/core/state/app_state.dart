@@ -9,6 +9,7 @@ import 'package:nwd_drilling_app/core/l10n/app_strings.dart';
 import 'package:nwd_drilling_app/core/models/drilling_models.dart';
 import 'package:nwd_drilling_app/core/services/firebase_service.dart';
 import 'package:nwd_drilling_app/core/services/updater_service.dart';
+import 'package:nwd_drilling_app/core/services/wits_service.dart';
 import 'package:nwd_drilling_app/core/units/unit_converter.dart';
 
 enum SyncStatus {
@@ -19,10 +20,11 @@ enum SyncStatus {
 }
 
 class AppState extends ChangeNotifier {
-  static const _kStorageKey = 'nwd_drilling_offline_store_v1';
+  static const _kStorageKey = 'nwd_drilling_offline_store_v2';
 
   final FirebaseService firebaseService;
   final UpdaterService updaterService;
+  final WitsService witsService = WitsService();
 
   bool isArabic = true;
   UnitSystem unitSystem = UnitSystem.oilfield;
@@ -34,10 +36,14 @@ class AppState extends ChangeNotifier {
   List<AppUser> allUsers = [];
   List<RigModel> _rigs = [];
   List<WellModel> _wells = [];
+  List<BhaComponent> customBhaLibrary = [];
   List<AuditLogEntry> auditLogs = [];
 
   String activeRigId = '';
   String activeWellId = '';
+
+  // Undo stack for Driller depth movements
+  final List<(double bitDepth, double holeDepth, int standsOut)> _drillerUndoStack = [];
 
   UpdateInfo? availableUpdate;
 
@@ -47,10 +53,8 @@ class AppState extends ChangeNotifier {
   });
 
   AppStrings get s => AppStrings(isArabic);
+  bool get canUndoDrillerMove => _drillerUndoStack.isNotEmpty;
 
-  /// Rigs visible to the current user according to the 5-level RBAC matrix.
-  /// Supervisor, General Management, and Developers see ALL rigs.
-  /// Driller and Toolpusher see only their assigned rigs (+ personal sandbox if none assigned).
   List<RigModel> get visibleRigs {
     if (currentUser.role.canViewAllRigs) return List.unmodifiable(_rigs);
     final assigned = _rigs
@@ -61,10 +65,7 @@ class AppState extends ChangeNotifier {
 
   RigModel get activeRig {
     final list = visibleRigs;
-    return list.firstWhere(
-      (r) => r.id == activeRigId,
-      orElse: () => list.first,
-    );
+    return list.firstWhere((r) => r.id == activeRigId, orElse: () => list.first);
   }
 
   List<WellModel> get wellsForActiveRig {
@@ -82,17 +83,12 @@ class AppState extends ChangeNotifier {
     if (list.isEmpty) {
       return WellModel.sample(id: 'well_fallback', rigId: activeRig.id);
     }
-    return list.firstWhere(
-      (w) => w.id == activeWellId,
-      orElse: () => list.first,
-    );
+    return list.firstWhere((w) => w.id == activeWellId, orElse: () => list.first);
   }
 
   bool get canEditActiveWell {
     final w = activeWell;
-    if (w.isApprovedLocked) {
-      return currentUser.role.canApproveAndLock;
-    }
+    if (w.isApprovedLocked) return currentUser.role.canApproveAndLock;
     return true;
   }
 
@@ -118,7 +114,6 @@ class AppState extends ChangeNotifier {
     isLoading = false;
     notifyListeners();
 
-    // Non-blocking check for GitHub Releases updates
     checkForUpdatesSilently();
   }
 
@@ -135,59 +130,23 @@ class AppState extends ChangeNotifier {
     activeRigId = _rigs.first.id;
     activeWellId = _wells.first.id;
     currentUser = currentUser.copyWith(
-      role: UserRole.developer, // Local offline preview has full access until Google Sign-In
+      role: UserRole.developer,
       assignedRigIds: ['rig_nwd_101', 'rig_nwd_204'],
       activeRigId: 'rig_nwd_101',
     );
     allUsers = [
       currentUser,
-      AppUser(
-        uid: 'demo_driller',
-        email: 'driller@nwd.com',
-        displayName: 'أحمد الحفار',
-        role: UserRole.driller,
-        assignedRigIds: const ['rig_nwd_101'],
-        activeRigId: 'rig_nwd_101',
-        createdAt: now,
-        updatedAt: now,
-      ),
-      AppUser(
-        uid: 'demo_tp',
-        email: 'toolpusher@nwd.com',
-        displayName: 'خالد التولبوشر',
-        role: UserRole.toolpusher,
-        assignedRigIds: const ['rig_nwd_101'],
-        activeRigId: 'rig_nwd_101',
-        createdAt: now,
-        updatedAt: now,
-      ),
-      AppUser(
-        uid: 'demo_sup',
-        email: 'supervisor@nwd.com',
-        displayName: 'م. سامي السبرفايزر',
-        role: UserRole.supervisor,
-        assignedRigIds: const ['rig_nwd_101', 'rig_nwd_204'],
-        activeRigId: 'rig_nwd_101',
-        createdAt: now,
-        updatedAt: now,
-      ),
-      AppUser(
-        uid: 'demo_gm',
-        email: 'gm@nwd.com',
-        displayName: 'الإدارة العامة NWD',
-        role: UserRole.generalManagement,
-        assignedRigIds: const ['rig_nwd_101', 'rig_nwd_204'],
-        activeRigId: 'rig_nwd_101',
-        createdAt: now,
-        updatedAt: now,
-      ),
+      AppUser(uid: 'demo_driller', email: 'driller@nwd.com', displayName: 'أحمد الحفار', role: UserRole.driller, assignedRigIds: const ['rig_nwd_101'], activeRigId: 'rig_nwd_101', createdAt: now, updatedAt: now),
+      AppUser(uid: 'demo_tp', email: 'toolpusher@nwd.com', displayName: 'خالد التولبوشر', role: UserRole.toolpusher, assignedRigIds: const ['rig_nwd_101'], activeRigId: 'rig_nwd_101', createdAt: now, updatedAt: now),
+      AppUser(uid: 'demo_sup', email: 'supervisor@nwd.com', displayName: 'م. سامي السبرفايزر', role: UserRole.supervisor, assignedRigIds: const ['rig_nwd_101', 'rig_nwd_204'], activeRigId: 'rig_nwd_101', createdAt: now, updatedAt: now),
+      AppUser(uid: 'demo_gm', email: 'gm@nwd.com', displayName: 'الإدارة العامة NWD', role: UserRole.generalManagement, assignedRigIds: const ['rig_nwd_101', 'rig_nwd_204'], activeRigId: 'rig_nwd_101', createdAt: now, updatedAt: now),
     ];
   }
 
   Future<void> _loadLocalStore() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kStorageKey);
+      final raw = prefs.getString(_kStorageKey) ?? prefs.getString('nwd_drilling_offline_store_v1');
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       isArabic = (map['isArabic'] as bool?) ?? true;
@@ -208,6 +167,11 @@ class AppState extends ChangeNotifier {
       if (map['wells'] is List) {
         _wells = (map['wells'] as List)
             .map((e) => WellModel.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+      if (map['customBhaLibrary'] is List) {
+        customBhaLibrary = (map['customBhaLibrary'] as List)
+            .map((e) => BhaComponent.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList();
       }
       if (map['auditLogs'] is List) {
@@ -232,7 +196,8 @@ class AppState extends ChangeNotifier {
         'allUsers': allUsers.map((u) => u.toJson()).toList(),
         'rigs': _rigs.map((r) => r.toJson()).toList(),
         'wells': _wells.map((w) => w.toJson()).toList(),
-        'auditLogs': auditLogs.take(200).map((a) => a.toJson()).toList(),
+        'customBhaLibrary': customBhaLibrary.map((b) => b.toJson()).toList(),
+        'auditLogs': auditLogs.take(250).map((a) => a.toJson()).toList(),
         'activeRigId': activeRigId,
         'activeWellId': activeWellId,
       });
@@ -257,20 +222,68 @@ class AppState extends ChangeNotifier {
   void selectRig(String rigId) {
     activeRigId = rigId;
     final rigWells = _wells.where((w) => w.rigId == rigId).toList();
-    if (rigWells.isNotEmpty) {
-      activeWellId = rigWells.first.id;
-    }
+    if (rigWells.isNotEmpty) activeWellId = rigWells.first.id;
     _saveLocalStore();
     notifyListeners();
   }
 
   void selectWell(String wellId) {
     activeWellId = wellId;
+    _drillerUndoStack.clear();
     _saveLocalStore();
     notifyListeners();
   }
 
-  /// Updates the active well with offline-first persistence + background Firebase sync.
+  Future<void> drillerMoveDepth(double deltaFt, int deltaStands, String label) async {
+    if (!canEditActiveWell) return;
+    final w = activeWell;
+    _drillerUndoStack.add((w.currentBitDepthFt, w.holeDepthFt, w.standsOut));
+    if (_drillerUndoStack.length > 30) _drillerUndoStack.removeAt(0);
+    final nextBit = (w.currentBitDepthFt + deltaFt).clamp(0.0, w.targetDepthFt + 1000);
+    final nextHole = nextBit > w.holeDepthFt ? nextBit : w.holeDepthFt;
+    final nextSO = (w.standsOut + deltaStands).clamp(0, 500);
+    await updateActiveWell(
+      w.copyWith(currentBitDepthFt: nextBit, holeDepthFt: nextHole, standsOut: nextSO),
+      auditAction: 'DRILLER_MOVE_$label',
+    );
+  }
+
+  Future<void> undoDrillerMove() async {
+    if (_drillerUndoStack.isEmpty || !canEditActiveWell) return;
+    final prev = _drillerUndoStack.removeLast();
+    await updateActiveWell(
+      activeWell.copyWith(currentBitDepthFt: prev.$1, holeDepthFt: prev.$2, standsOut: prev.$3),
+      auditAction: 'DRILLER_UNDO_MOVE',
+    );
+  }
+
+  void applyWitsPacket(WitsPacket pkt) {
+    if (!canEditActiveWell) return;
+    final w = activeWell;
+    final next = w.copyWith(
+      currentBitDepthFt: pkt.bitDepthFt ?? w.currentBitDepthFt,
+      holeDepthFt: pkt.holeDepthFt != null && pkt.holeDepthFt! > w.holeDepthFt ? pkt.holeDepthFt : w.holeDepthFt,
+      actualWobKlb: pkt.wobKlb ?? w.actualWobKlb,
+      surfaceRpm: pkt.rpm ?? w.surfaceRpm,
+      spm: pkt.spm ?? w.spm,
+      actualPitVolBbl: pkt.pitVolBbl ?? w.actualPitVolBbl,
+    );
+    final idx = _wells.indexWhere((x) => x.id == next.id);
+    if (idx >= 0) _wells[idx] = next;
+    notifyListeners();
+  }
+
+  Future<void> addCustomBhaTool(BhaComponent tool, {bool alsoInsert = false}) async {
+    customBhaLibrary = [...customBhaLibrary, tool];
+    if (alsoInsert && canEditActiveWellSpecs) {
+      final list = List<BhaComponent>.from(activeWell.bha)..add(tool);
+      await updateActiveWell(activeWell.copyWith(bha: list), auditAction: 'INSERT_CUSTOM_BHA');
+    } else {
+      await _saveLocalStore();
+      notifyListeners();
+    }
+  }
+
   Future<void> updateActiveWell(WellModel updated, {String auditAction = 'UPDATE_WELL'}) async {
     final idx = _wells.indexWhere((w) => w.id == updated.id);
     if (idx >= 0) {
@@ -305,19 +318,9 @@ class AppState extends ChangeNotifier {
   Future<void> addRig({required String name, required String fieldName, String contractor = 'NWD'}) async {
     if (!currentUser.role.canManageRigsAndWells) return;
     final id = 'rig_${DateTime.now().millisecondsSinceEpoch}';
-    final rig = RigModel(
-      id: id,
-      name: name,
-      fieldName: fieldName,
-      contractor: contractor,
-      updatedAt: DateTime.now(),
-    );
+    final rig = RigModel(id: id, name: name, fieldName: fieldName, contractor: contractor, updatedAt: DateTime.now());
     _rigs.add(rig);
-    final initialWell = WellModel.sample(
-      id: 'well_${DateTime.now().millisecondsSinceEpoch}',
-      rigId: id,
-      name: '$name-W1',
-    );
+    final initialWell = WellModel.sample(id: 'well_${DateTime.now().millisecondsSinceEpoch}', rigId: id, name: '$name-W1');
     _wells.add(initialWell);
     activeRigId = id;
     activeWellId = initialWell.id;
@@ -330,22 +333,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> addWell({required String rigId, required String name, required String fieldName, double targetDepthFt = 10000}) async {
+  Future<void> addWellFromWizard(WellModel newWell) async {
     if (!currentUser.role.canEditWellSpecs) return;
-    final id = 'well_${DateTime.now().millisecondsSinceEpoch}';
-    final well = WellModel.sample(id: id, rigId: rigId, name: name).copyWith(
-      fieldName: fieldName,
-      targetDepthFt: targetDepthFt,
-    );
-    _wells.add(well);
-    activeRigId = rigId;
-    activeWellId = id;
-    _appendAudit('ADD_WELL', 'rigs/$rigId/wells/$id', name);
+    _wells.add(newWell);
+    activeRigId = newWell.rigId;
+    activeWellId = newWell.id;
+    _appendAudit('CREATE_WELL_WIZARD', 'rigs/${newWell.rigId}/wells/${newWell.id}', newWell.name);
     await _saveLocalStore();
     notifyListeners();
     if (firebaseService.isReady) {
-      await firebaseService.syncWell(well, isPersonalSandbox: false, uid: currentUser.uid);
+      await firebaseService.syncWell(newWell, isPersonalSandbox: false, uid: currentUser.uid);
     }
+  }
+
+  Future<void> addWell({required String rigId, required String name, required String fieldName, double targetDepthFt = 10000}) async {
+    final id = 'well_${DateTime.now().millisecondsSinceEpoch}';
+    final well = WellModel.sample(id: id, rigId: rigId, name: name).copyWith(fieldName: fieldName, targetDepthFt: targetDepthFt);
+    await addWellFromWizard(well);
   }
 
   Future<void> toggleApproveLockActiveWell() async {
@@ -353,15 +357,11 @@ class AppState extends ChangeNotifier {
     final w = activeWell;
     final nextLock = !w.isApprovedLocked;
     await updateActiveWell(
-      w.copyWith(
-        isApprovedLocked: nextLock,
-        approvedBy: nextLock ? currentUser.displayName : null,
-      ),
+      w.copyWith(isApprovedLocked: nextLock, approvedBy: nextLock ? currentUser.displayName : null),
       auditAction: nextLock ? 'APPROVE_LOCK_WELL' : 'UNLOCK_WELL',
     );
   }
 
-  /// Google Sign-In via FirebaseService.
   Future<void> signInWithGoogle() async {
     lastError = null;
     notifyListeners();
@@ -369,7 +369,6 @@ class AppState extends ChangeNotifier {
       final user = await firebaseService.signInWithGoogle();
       if (user != null) {
         currentUser = user;
-        // If newly registered driller has no assigned rigs yet, give personal sandbox
         if (user.role == UserRole.driller && user.assignedRigIds.isEmpty) {
           final sandboxId = 'sandbox_${user.uid}';
           if (!_rigs.any((r) => r.id == sandboxId)) {
@@ -379,11 +378,7 @@ class AppState extends ChangeNotifier {
               fieldName: 'Personal',
               updatedAt: DateTime.now(),
             ));
-            _wells.add(WellModel.sample(
-              id: 'personal_w1',
-              rigId: sandboxId,
-              name: 'My-Well-1',
-            ));
+            _wells.add(WellModel.sample(id: 'personal_w1', rigId: sandboxId, name: 'My-Well-1'));
           }
           activeRigId = sandboxId;
           activeWellId = 'personal_w1';
@@ -401,7 +396,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Switch active preview role locally (for offline testing before Firebase is linked).
   void switchLocalRole(UserRole role) {
     currentUser = currentUser.copyWith(role: role);
     _saveLocalStore();
@@ -418,13 +412,8 @@ class AppState extends ChangeNotifier {
 
     final idx = allUsers.indexWhere((u) => u.uid == targetUid);
     if (idx >= 0) {
-      allUsers[idx] = allUsers[idx].copyWith(
-        role: newRole,
-        assignedRigIds: assignedRigIds,
-      );
-      if (currentUser.uid == targetUid) {
-        currentUser = allUsers[idx];
-      }
+      allUsers[idx] = allUsers[idx].copyWith(role: newRole, assignedRigIds: assignedRigIds);
+      if (currentUser.uid == targetUid) currentUser = allUsers[idx];
     }
     _appendAudit('UPDATE_USER_RBAC', 'users/$targetUid', '${newRole.key} -> $assignedRigIds');
     await _saveLocalStore();
@@ -469,8 +458,54 @@ class AppState extends ChangeNotifier {
   String exportFullJsonBackup() {
     return const JsonEncoder.withIndent('  ').convert({
       'exportedAt': DateTime.now().toIso8601String(),
+      'version': '2.0.0',
       'rigs': _rigs.map((r) => r.toJson()).toList(),
       'wells': _wells.map((w) => w.toJson()).toList(),
+      'customBhaLibrary': customBhaLibrary.map((b) => b.toJson()).toList(),
     });
+  }
+
+  /// Imports a previously exported JSON backup safely and persists locally.
+  Future<int> importFullJsonBackup(String rawJson) async {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    int importedWells = 0;
+    if (map['rigs'] is List) {
+      for (final rawRig in (map['rigs'] as List)) {
+        final r = RigModel.fromJson(Map<String, dynamic>.from(rawRig as Map));
+        final idx = _rigs.indexWhere((x) => x.id == r.id);
+        if (idx >= 0) {
+          _rigs[idx] = r;
+        } else {
+          _rigs.add(r);
+        }
+      }
+    }
+    if (map['wells'] is List) {
+      for (final rawWell in (map['wells'] as List)) {
+        final w = WellModel.fromJson(Map<String, dynamic>.from(rawWell as Map));
+        final idx = _wells.indexWhere((x) => x.id == w.id);
+        if (idx >= 0) {
+          _wells[idx] = w;
+        } else {
+          _wells.add(w);
+        }
+        importedWells++;
+      }
+    }
+    if (map['customBhaLibrary'] is List) {
+      customBhaLibrary = (map['customBhaLibrary'] as List)
+          .map((e) => BhaComponent.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+    _appendAudit('IMPORT_JSON_BACKUP', 'local_store', 'Imported $importedWells wells');
+    await _saveLocalStore();
+    notifyListeners();
+    return importedWells;
+  }
+
+  @override
+  void dispose() {
+    witsService.stop();
+    super.dispose();
   }
 }

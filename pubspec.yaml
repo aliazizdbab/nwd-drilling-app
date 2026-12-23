@@ -2,7 +2,7 @@ name: nwd_drilling_app
 description: "NWD Drilling Operations Suite — Oil & Gas Well Drilling Engineering, Pipe Tally, Hydraulics, Well Control, Multi-Rig Firebase RBAC & Auto-Update."
 publish_to: 'none'
 
-version: 1.0.4+5
+version: 2.0.0+6
 
 environment:
   sdk: ^3.14.0
