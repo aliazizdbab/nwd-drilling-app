@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "460118556153",
+    "project_id": "turnkey-bloom-d01dl",
+    "storage_bucket": "turnkey-bloom-d01dl.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:460118556153:android:3c7abc00fa354aaa489128",
+        "android_client_info": {
+          "package_name": "com.nwd.drilling.nwd_drilling_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "460118556153-0d9g2jshlc3oe6p9bmbfd8ck7boidpod.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA0Oi-Q33DfmInLLaWLdN7jWjv2xeNI5RU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "460118556153-0d9g2jshlc3oe6p9bmbfd8ck7boidpod.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

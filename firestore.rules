@@ -1,0 +1,598 @@
+rules_version = '2';
+
+// ===============================================================
+// NWD Drilling Operations Suite - Cloud Firestore Security Rules
+// ===============================================================
+//
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, == uid, 1..128 chars, immutable)
+//   - email: string (required, valid email, <= 254 chars, immutable)
+//   - displayName: string (required, 1..120 chars)
+//   - photoUrl: string | null (optional, valid http(s) URL, <= 2048 chars)
+//   - role: string (required, enum: 'driller' | 'toolpusher' | 'supervisor' | 'general_management' | 'developer')
+//   - assignedRigIds: list<string> (required, <= 50 items)
+//   - activeRigId: string | null (optional, <= 128 chars)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: rigs
+// Document ID: {rigId}
+// Fields:
+//   - id: string (required, == rigId, 1..128 chars, immutable)
+//   - name: string (required, 1..120 chars)
+//   - fieldName: string (required, 0..120 chars)
+//   - contractor: string (required, 1..120 chars)
+//   - status: string (required, enum: 'active' | 'standby' | 'moving' | 'maintenance')
+//   - createdAt: timestamp | ISO-8601 string (optional, immutable)
+//   - createdBy: string | null (optional, <= 128 chars, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//   - updatedBy: string | null (optional, <= 128 chars)
+//
+// Collection: rigs/{rigId}/wells
+// Document ID: {wellId}
+// Fields:
+//   - id: string (required, == wellId, 1..128 chars, immutable)
+//   - rigId: string (required, == rigId, 1..128 chars, immutable)
+//   - name: string (required, 1..120 chars)
+//   - fieldName: string (optional, 0..120 chars)
+//   - currentOperation: string (optional, enum: 'Drilling' | 'Circulating' | 'POOH' | 'RIH' | 'Standby' | 'Casing' | 'Logging' | 'Testing')
+//   - targetDepthFt, holeDepthFt, casingShoeFt, currentBitDepthFt, currentDepthFt, tvdFt, standLengthFt: number (optional, >= 0, <= 100000)
+//   - standsOut: int (optional, >= 0, <= 10000)
+//   - holeSizeIn, casingIdIn, dpOdIn, dpIdIn, dpWeightLbFt, linerIn, strokeIn: number (optional, >= 0, <= 1000)
+//   - washoutPct, pumpEffPct: number (optional, >= 0, <= 200)
+//   - dpGrade: string (optional, <= 40 chars)
+//   - mudWeightPpg, pvCp, ypLbf100, funnelVisSec, spm, blockWeightKlb, targetWobKlb: number (optional, >= 0, <= 10000)
+//   - pumpType: string (optional, enum: 'Triplex' | 'Duplex')
+//   - bitNozzles32: list (optional, <= 16 items)
+//   - isApprovedLocked: bool (required)
+//   - approvedBy: string | null (optional, <= 128 chars)
+//   - approvedAt: timestamp | ISO-8601 string | null (optional)
+//   - createdAt: timestamp | ISO-8601 string (optional, immutable)
+//   - createdBy: string | null (optional, <= 128 chars, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//   - updatedBy: string | null (optional, <= 128 chars)
+//   - tally / tallyItems: list (optional, <= 500 items)
+//   - bha / bhaItems: list (optional, <= 100 items)
+//   - tripSheet / tripEntries: list (optional, <= 500 items)
+//   - pumpLogs: list (optional, <= 500 items)
+//   - journal / journalEntries: list (optional, <= 500 items)
+//   - drillerEvents: list (optional, <= 500 items)
+//   - alertLimits: map (optional, <= 20 keys)
+//   - well: map (optional, <= 40 keys)
+//
+// Collection: personal_wells/{uid}/wells
+// Document ID: {wellId}
+// Fields: Same structure as WellModel (personal sandbox for drillers)
+//
+// Collection: audit_logs
+// Document ID: {logId}
+// Fields (Append-Only / Immutable):
+//   - id: string (required, == logId, 1..128 chars)
+//   - actorUid: string (required, == request.auth.uid, 1..128 chars)
+//   - actorEmail: string (required, valid email, <= 254 chars)
+//   - actorRole: string (required, valid role)
+//   - action: string (required, 1..120 chars)
+//   - targetPath: string (required, 1..500 chars)
+//   - details: string (required, 0..2000 chars)
+//   - timestamp: timestamp | ISO-8601 string (required)
+//
+// Collection: app_config
+// Document ID: {docId} (e.g., 'updates')
+// Fields:
+//   - minVersion, latestVersion: string (optional, <= 40 chars)
+//   - minBuildNumber, latestBuildNumber: int (optional, >= 0, <= 1000000)
+//   - forceUpdate, maintenanceMode: bool (optional)
+//   - downloadUrl: string | null (optional, valid http(s) URL, <= 2048 chars)
+//   - releaseNotes, releaseNotesAr, releaseNotesEn, maintenanceMessage: string (optional, <= 4000 chars)
+//   - updatedAt: timestamp | ISO-8601 string (optional)
+//   - updatedBy: string | null (optional, <= 128 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions: Authentication & RBAC
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocExists() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function getUserRole() {
+      return (userDocExists() && ('role' in getUserData())) ? getUserData().role : 'none';
+    }
+
+    function hasTokenRole(roleName) {
+      return isAuthenticated() &&
+        ('role' in request.auth.token) &&
+        request.auth.token.role == roleName;
+    }
+
+    function isDeveloper() {
+      return hasTokenRole('developer') || getUserRole() == 'developer';
+    }
+
+    function isGeneralManagement() {
+      return hasTokenRole('general_management') || getUserRole() == 'general_management';
+    }
+
+    function isSupervisor() {
+      return hasTokenRole('supervisor') || getUserRole() == 'supervisor';
+    }
+
+    function isToolpusher() {
+      return hasTokenRole('toolpusher') || getUserRole() == 'toolpusher';
+    }
+
+    function isDriller() {
+      return hasTokenRole('driller') || getUserRole() == 'driller';
+    }
+
+    function isSupervisorOrAbove() {
+      return isSupervisor() || isGeneralManagement() || isDeveloper();
+    }
+
+    function isManagementOrAbove() {
+      return isGeneralManagement() || isDeveloper();
+    }
+
+    function isAssignedToRig(rigId) {
+      return userDocExists() &&
+        ('assignedRigIds' in getUserData()) &&
+        getUserData().assignedRigIds is list &&
+        rigId in getUserData().assignedRigIds;
+    }
+
+    // ===============================================================
+    // Helper Functions: Schema, Type & Constraint Validators
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidTimestampOrIso(val) {
+      return (val is timestamp) ||
+        (val is string &&
+         val.size() >= 19 &&
+         val.size() <= 40 &&
+         val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*"));
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalUrl(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        isValidUrl(data[field]);
+    }
+
+    function isOptionalTimestampOrIso(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidTimestampOrIso(data[field]);
+    }
+
+    function isOptionalNumberInRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalIntInRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is bool;
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalMap(data, field, maxKeys) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    function isValidRoleValue(role) {
+      return role in ['driller', 'toolpusher', 'supervisor', 'general_management', 'developer'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'displayName', 'photoUrl', 'role',
+          'assignedRigIds', 'activeRigId', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'email', 'displayName', 'role',
+          'assignedRigIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == uid && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        isValidEmail(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isOptionalUrl(data, 'photoUrl') &&
+        isValidRoleValue(data.role) &&
+        data.assignedRigIds is list && data.assignedRigIds.size() <= 50 &&
+        isOptionalString(data, 'activeRigId', 128) &&
+        isValidTimestampOrIso(data.createdAt) &&
+        isValidTimestampOrIso(data.updatedAt);
+    }
+
+    function isValidRig(data, rigId) {
+      return hasOnlyAllowedFields([
+          'id', 'name', 'fieldName', 'contractor', 'status',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ]) &&
+        hasRequiredFields(['id', 'name', 'fieldName', 'contractor', 'status', 'updatedAt']) &&
+        data.id is string && data.id == rigId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.fieldName is string && data.fieldName.size() <= 120 &&
+        data.contractor is string && data.contractor.size() >= 1 && data.contractor.size() <= 120 &&
+        data.status in ['active', 'standby', 'moving', 'maintenance'] &&
+        isOptionalTimestampOrIso(data, 'createdAt') &&
+        isOptionalString(data, 'createdBy', 128) &&
+        isValidTimestampOrIso(data.updatedAt) &&
+        isOptionalString(data, 'updatedBy', 128);
+    }
+
+    function isValidWellCore(data, wellId) {
+      return hasOnlyAllowedFields([
+          'id', 'rigId', 'name', 'fieldName', 'currentOperation',
+          'targetDepthFt', 'holeDepthFt', 'casingShoeFt', 'currentBitDepthFt',
+          'currentDepthFt', 'tvdFt', 'standsOut', 'standLengthFt',
+          'holeSizeIn', 'washoutPct', 'casingIdIn', 'dpOdIn', 'dpIdIn',
+          'dpWeightLbFt', 'dpGrade', 'mudWeightPpg', 'pvCp', 'ypLbf100',
+          'funnelVisSec', 'pumpType', 'linerIn', 'strokeIn', 'pumpEffPct',
+          'spm', 'bitNozzles32', 'blockWeightKlb', 'targetWobKlb',
+          'isApprovedLocked', 'approvedBy', 'approvedAt',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy',
+          'tally', 'tallyItems', 'bha', 'bhaItems',
+          'tripSheet', 'tripEntries', 'pumpLogs',
+          'journal', 'journalEntries', 'drillerEvents',
+          'alertLimits', 'well'
+        ]) &&
+        hasRequiredFields(['id', 'rigId', 'name', 'isApprovedLocked', 'updatedAt']) &&
+        data.id is string && data.id == wellId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.rigId is string && data.rigId.size() >= 1 && data.rigId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isOptionalString(data, 'fieldName', 120) &&
+        (!('currentOperation' in data) || data.currentOperation == null ||
+          data.currentOperation in ['Drilling', 'Circulating', 'POOH', 'RIH', 'Standby', 'Casing', 'Logging', 'Testing']) &&
+        isOptionalNumberInRange(data, 'targetDepthFt', 0, 100000) &&
+        isOptionalNumberInRange(data, 'holeDepthFt', 0, 100000) &&
+        isOptionalNumberInRange(data, 'casingShoeFt', 0, 100000) &&
+        isOptionalNumberInRange(data, 'currentBitDepthFt', 0, 100000) &&
+        isOptionalNumberInRange(data, 'currentDepthFt', 0, 100000) &&
+        isOptionalNumberInRange(data, 'tvdFt', 0, 100000) &&
+        isOptionalIntInRange(data, 'standsOut', 0, 10000) &&
+        isOptionalNumberInRange(data, 'standLengthFt', 0, 500) &&
+        isOptionalNumberInRange(data, 'holeSizeIn', 0, 100) &&
+        isOptionalNumberInRange(data, 'washoutPct', 0, 200) &&
+        isOptionalNumberInRange(data, 'casingIdIn', 0, 100) &&
+        isOptionalNumberInRange(data, 'dpOdIn', 0, 100) &&
+        isOptionalNumberInRange(data, 'dpIdIn', 0, 100) &&
+        isOptionalNumberInRange(data, 'dpWeightLbFt', 0, 1000) &&
+        isOptionalString(data, 'dpGrade', 40) &&
+        isOptionalNumberInRange(data, 'mudWeightPpg', 0, 50) &&
+        isOptionalNumberInRange(data, 'pvCp', 0, 1000) &&
+        isOptionalNumberInRange(data, 'ypLbf100', 0, 1000) &&
+        isOptionalNumberInRange(data, 'funnelVisSec', 0, 1000) &&
+        (!('pumpType' in data) || data.pumpType == null || data.pumpType in ['Triplex', 'Duplex']) &&
+        isOptionalNumberInRange(data, 'linerIn', 0, 50) &&
+        isOptionalNumberInRange(data, 'strokeIn', 0, 100) &&
+        isOptionalNumberInRange(data, 'pumpEffPct', 0, 100) &&
+        isOptionalNumberInRange(data, 'spm', 0, 500) &&
+        isOptionalList(data, 'bitNozzles32', 16) &&
+        isOptionalNumberInRange(data, 'blockWeightKlb', 0, 10000) &&
+        isOptionalNumberInRange(data, 'targetWobKlb', 0, 10000) &&
+        data.isApprovedLocked is bool &&
+        isOptionalString(data, 'approvedBy', 128) &&
+        isOptionalTimestampOrIso(data, 'approvedAt') &&
+        isOptionalTimestampOrIso(data, 'createdAt') &&
+        isOptionalString(data, 'createdBy', 128) &&
+        isValidTimestampOrIso(data.updatedAt) &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        isOptionalList(data, 'tally', 500) &&
+        isOptionalList(data, 'tallyItems', 500) &&
+        isOptionalList(data, 'bha', 100) &&
+        isOptionalList(data, 'bhaItems', 100) &&
+        isOptionalList(data, 'tripSheet', 500) &&
+        isOptionalList(data, 'tripEntries', 500) &&
+        isOptionalList(data, 'pumpLogs', 500) &&
+        isOptionalList(data, 'journal', 500) &&
+        isOptionalList(data, 'journalEntries', 500) &&
+        isOptionalList(data, 'drillerEvents', 500) &&
+        isOptionalMap(data, 'alertLimits', 20) &&
+        isOptionalMap(data, 'well', 40);
+    }
+
+    function isValidWell(data, rigId, wellId) {
+      return isValidWellCore(data, wellId) && data.rigId == rigId;
+    }
+
+    function isValidPersonalWell(data, wellId) {
+      return isValidWellCore(data, wellId);
+    }
+
+    function isValidAuditLog(data, logId) {
+      return hasOnlyAllowedFields([
+          'id', 'actorUid', 'actorEmail', 'actorRole',
+          'action', 'targetPath', 'details', 'timestamp'
+        ]) &&
+        hasRequiredFields([
+          'id', 'actorUid', 'actorEmail', 'actorRole',
+          'action', 'targetPath', 'details', 'timestamp'
+        ]) &&
+        data.id is string && data.id == logId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128 &&
+        isValidEmail(data.actorEmail) &&
+        isValidRoleValue(data.actorRole) &&
+        (!userDocExists() || data.actorRole == getUserRole()) &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.targetPath is string && data.targetPath.size() >= 1 && data.targetPath.size() <= 500 &&
+        data.details is string && data.details.size() <= 2000 &&
+        isValidTimestampOrIso(data.timestamp);
+    }
+
+    function isValidAppConfig(data) {
+      return hasOnlyAllowedFields([
+          'minVersion', 'latestVersion', 'minBuildNumber', 'latestBuildNumber',
+          'forceUpdate', 'downloadUrl', 'releaseNotes', 'releaseNotesAr',
+          'releaseNotesEn', 'maintenanceMode', 'maintenanceMessage',
+          'updatedAt', 'updatedBy'
+        ]) &&
+        isOptionalString(data, 'minVersion', 40) &&
+        isOptionalString(data, 'latestVersion', 40) &&
+        isOptionalIntInRange(data, 'minBuildNumber', 0, 1000000) &&
+        isOptionalIntInRange(data, 'latestBuildNumber', 0, 1000000) &&
+        isOptionalBool(data, 'forceUpdate') &&
+        isOptionalUrl(data, 'downloadUrl') &&
+        isOptionalString(data, 'releaseNotes', 4000) &&
+        isOptionalString(data, 'releaseNotesAr', 4000) &&
+        isOptionalString(data, 'releaseNotesEn', 4000) &&
+        isOptionalBool(data, 'maintenanceMode') &&
+        isOptionalString(data, 'maintenanceMessage', 4000) &&
+        isOptionalTimestampOrIso(data, 'updatedAt') &&
+        isOptionalString(data, 'updatedBy', 128);
+    }
+
+    // ===============================================================
+    // 1. Users Collection: users/{uid}
+    // ===============================================================
+
+    match /users/{uid} {
+      // Owner can read own profile; Supervisor, General Management, and Developer can read personnel profiles
+      allow read: if isOwner(uid) || isSupervisorOrAbove();
+
+      // Self-registration strictly locked to 'driller' with empty assignedRigIds (prevents self-escalation)
+      allow create: if isValidUser(request.resource.data, uid) && (
+        (isOwner(uid) &&
+         uidUnchanged() &&
+         request.resource.data.role == 'driller' &&
+         request.resource.data.assignedRigIds.size() == 0) ||
+        isDeveloper()
+      );
+
+      // Role-scoped updates with immutable identity fields
+      allow update: if isValidUser(request.resource.data, uid) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) && (
+          // Self profile update: strictly limited to non-privileged profile fields
+          (isOwner(uid) &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['displayName', 'photoUrl', 'activeRigId', 'updatedAt'])) ||
+
+          // General Management: can update role (driller/toolpusher/supervisor only) & assignedRigIds,
+          // and CANNOT modify existing general_management or developer accounts
+          (isGeneralManagement() &&
+           !(resource.data.role in ['general_management', 'developer']) &&
+           request.resource.data.role in ['driller', 'toolpusher', 'supervisor'] &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['role', 'assignedRigIds', 'activeRigId', 'updatedAt'])) ||
+
+          // Developer: full role & rig assignment management
+          isDeveloper()
+        );
+
+      // Only Developer can delete user documents
+      allow delete: if isDeveloper();
+    }
+
+    // ===============================================================
+    // 2. Rigs Collection: rigs/{rigId}
+    // ===============================================================
+
+    match /rigs/{rigId} {
+      // Supervisor+ can read all rigs; Driller & Toolpusher only assigned rigs
+      allow read: if isSupervisorOrAbove() ||
+        ((isDriller() || isToolpusher()) && isAssignedToRig(rigId));
+
+      // Supervisor, General Management, and Developer can create rigs
+      allow create: if isSupervisorOrAbove() &&
+        isValidRig(request.resource.data, rigId);
+
+      // Supervisor, General Management, and Developer can update rigs
+      allow update: if isSupervisorOrAbove() &&
+        isValidRig(request.resource.data, rigId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt', 'createdBy']);
+
+      // Only General Management and Developer can delete rigs
+      allow delete: if isManagementOrAbove();
+
+      // =============================================================
+      // 3. Wells Subcollection: rigs/{rigId}/wells/{wellId}
+      // =============================================================
+
+      match /wells/{wellId} {
+        // Supervisor+ can read all wells; Driller & Toolpusher only on assigned rigs
+        allow read: if isSupervisorOrAbove() ||
+          ((isDriller() || isToolpusher()) && isAssignedToRig(rigId));
+
+        // Toolpusher (assigned rig, unlocked only) and Supervisor+ can create wells
+        allow create: if exists(/databases/$(database)/documents/rigs/$(rigId)) &&
+          isValidWell(request.resource.data, rigId, wellId) && (
+            isSupervisorOrAbove() ||
+            (isToolpusher() &&
+             isAssignedToRig(rigId) &&
+             request.resource.data.isApprovedLocked == false &&
+             (!('approvedBy' in request.resource.data) || request.resource.data.approvedBy == null) &&
+             (!('approvedAt' in request.resource.data) || request.resource.data.approvedAt == null))
+          );
+
+        // Lock-aware, role-scoped well updates
+        allow update: if isValidWell(request.resource.data, rigId, wellId) &&
+          areImmutableFieldsUnchanged(['id', 'rigId', 'createdAt', 'createdBy']) && (
+            // Supervisor+ can update any field including locking/unlocking even when locked
+            isSupervisorOrAbove() ||
+
+            // Below Supervisor: strictly blocked if well is approved/locked
+            (resource.data.isApprovedLocked == false &&
+             request.resource.data.isApprovedLocked == false &&
+             areImmutableFieldsUnchanged(['isApprovedLocked', 'approvedBy', 'approvedAt']) && (
+               // Toolpusher on assigned rig: operational + technical spec fields
+               (isToolpusher() && isAssignedToRig(rigId)) ||
+
+               // Driller on assigned rig: operational fields ONLY
+               (isDriller() &&
+                isAssignedToRig(rigId) &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'currentOperation', 'holeDepthFt', 'currentBitDepthFt',
+                  'currentDepthFt', 'tvdFt', 'standsOut', 'spm',
+                  'tally', 'tallyItems', 'tripSheet', 'tripEntries',
+                  'pumpLogs', 'journal', 'journalEntries', 'drillerEvents',
+                  'updatedAt', 'updatedBy'
+                ]))
+             ))
+          );
+
+        // Only Supervisor, General Management, and Developer can delete wells
+        allow delete: if isSupervisorOrAbove();
+      }
+    }
+
+    // ===============================================================
+    // 4. Personal Sandbox Wells: personal_wells/{uid}/wells/{wellId}
+    // ===============================================================
+
+    match /personal_wells/{uid}/wells/{wellId} {
+      allow read: if isOwner(uid) || isDeveloper();
+
+      allow create: if (isOwner(uid) || isDeveloper()) &&
+        isValidPersonalWell(request.resource.data, wellId);
+
+      allow update: if (isOwner(uid) || isDeveloper()) &&
+        isValidPersonalWell(request.resource.data, wellId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt', 'createdBy']);
+
+      allow delete: if isOwner(uid) || isDeveloper();
+    }
+
+    // ===============================================================
+    // 5. Immutable Audit Logs: audit_logs/{logId}
+    // ===============================================================
+
+    match /audit_logs/{logId} {
+      // Only Supervisor, General Management, and Developer can read audit logs
+      allow read: if isSupervisorOrAbove();
+
+      // Append-only: any authenticated user can log their own actions
+      allow create: if isAuthenticated() &&
+        isValidAuditLog(request.resource.data, logId);
+
+      // Strictly immutable: no updates or deletes permitted for any role
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 6. App Configuration: app_config/{docId}
+    // ===============================================================
+
+    match /app_config/{docId} {
+      // Any authenticated user can read app config (e.g., updates / maintenance flags)
+      allow read: if isAuthenticated();
+
+      // Only Developer can create, update, or delete app config
+      allow create: if isDeveloper() && isValidAppConfig(request.resource.data);
+      allow update: if isDeveloper() && isValidAppConfig(request.resource.data);
+      allow delete: if isDeveloper();
+    }
+
+    // ===============================================================
+    // 7. Default Deny Catch-All
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
