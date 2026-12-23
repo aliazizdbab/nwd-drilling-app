@@ -19,6 +19,10 @@ import 'package:nwd_drilling_app/core/models/drilling_models.dart';
 /// Run `flutterfire configure` to populate `firebase_options.dart`,
 /// and set `windowsGoogleClientId` from your Firebase/Google Cloud OAuth Desktop client.
 class FirebaseConfig {
+  static const String firestoreDatabaseId = String.fromEnvironment(
+    'NWD_FIRESTORE_DB_ID',
+    defaultValue: 'ai-studio-nwdmobile-599280ee-0746-40c3-ba1e-9332d51b1beb',
+  );
   static const String windowsGoogleClientId = String.fromEnvironment(
     'NWD_WINDOWS_GOOGLE_CLIENT_ID',
     defaultValue: '',
@@ -33,6 +37,11 @@ class FirebaseService {
   bool _initialized = false;
   bool get isReady => _initialized;
 
+  FirebaseFirestore get _db => FirebaseFirestore.instanceFor(
+        app: Firebase.app(),
+        databaseId: FirebaseConfig.firestoreDatabaseId,
+      );
+
   Future<bool> tryInitialize({FirebaseOptions? options}) async {
     try {
       if (Firebase.apps.isEmpty) {
@@ -42,7 +51,7 @@ class FirebaseService {
           await Firebase.initializeApp();
         }
       }
-      FirebaseFirestore.instance.settings = const Settings(
+      _db.settings = const Settings(
         persistenceEnabled: true,
         cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
       );
@@ -169,7 +178,7 @@ class FirebaseService {
   }
 
   Future<AppUser> _ensureUserProfile(User fbUser) async {
-    final docRef = FirebaseFirestore.instance.collection('users').doc(fbUser.uid);
+    final docRef = _db.collection('users').doc(fbUser.uid);
     final snap = await docRef.get();
     final now = DateTime.now();
 
@@ -219,12 +228,12 @@ class FirebaseService {
   Future<void> syncWell(WellModel well, {required bool isPersonalSandbox, required String uid}) async {
     if (!_initialized) return;
     final ref = isPersonalSandbox
-        ? FirebaseFirestore.instance
+        ? _db
             .collection('personal_wells')
             .doc(uid)
             .collection('wells')
             .doc(well.id)
-        : FirebaseFirestore.instance
+        : _db
             .collection('rigs')
             .doc(well.rigId)
             .collection('wells')
@@ -239,7 +248,7 @@ class FirebaseService {
 
   Future<void> syncRig(RigModel rig, {required String uid}) async {
     if (!_initialized) return;
-    await FirebaseFirestore.instance.collection('rigs').doc(rig.id).set({
+    await _db.collection('rigs').doc(rig.id).set({
       ...rig.toJson(),
       'createdBy': uid,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -248,7 +257,7 @@ class FirebaseService {
 
   Future<void> writeAuditLog(AuditLogEntry entry) async {
     if (!_initialized) return;
-    await FirebaseFirestore.instance.collection('audit_logs').doc(entry.id).set({
+    await _db.collection('audit_logs').doc(entry.id).set({
       ...entry.toJson(),
       'timestamp': FieldValue.serverTimestamp(),
     });
@@ -260,7 +269,7 @@ class FirebaseService {
     required List<String> assignedRigIds,
   }) async {
     if (!_initialized) return;
-    await FirebaseFirestore.instance.collection('users').doc(targetUid).update({
+    await _db.collection('users').doc(targetUid).update({
       'role': newRole.key,
       'assignedRigIds': assignedRigIds,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -269,7 +278,7 @@ class FirebaseService {
 
   Future<List<AppUser>> fetchAllUsers() async {
     if (!_initialized) return const [];
-    final qs = await FirebaseFirestore.instance.collection('users').get();
+    final qs = await _db.collection('users').get();
     return qs.docs.map((d) {
       final data = d.data();
       return AppUser.fromJson({...data, 'uid': d.id});
