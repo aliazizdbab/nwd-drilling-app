@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "2.1.3"
 #endif
 
 [Setup]
@@ -11,6 +11,7 @@ DefaultDirName={autopf}\NWD Drilling Suite
 DefaultGroupName=NWD Drilling Suite
 OutputDir=output
 OutputBaseFilename=NWD-Drilling-Windows-Setup
+SetupIconFile=..\..\windows\runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -20,8 +21,8 @@ WizardStyle=modern
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\NWD Drilling Suite"; Filename: "{app}\nwd_drilling_app.exe"
-Name: "{autodesktop}\NWD Drilling Suite"; Filename: "{app}\nwd_drilling_app.exe"
+Name: "{group}\NWD Drilling Suite"; Filename: "{app}\nwd_drilling_app.exe"; IconFilename: "{app}\nwd_drilling_app.exe"
+Name: "{autodesktop}\NWD Drilling Suite"; Filename: "{app}\nwd_drilling_app.exe"; IconFilename: "{app}\nwd_drilling_app.exe"
 
 [Run]
 Filename: "{app}\nwd_drilling_app.exe"; Description: "Launch NWD Drilling Suite"; Flags: nowait postinstall skipifsilent

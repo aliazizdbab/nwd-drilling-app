@@ -78,7 +78,14 @@ class _AppShellState extends State<AppShell> {
         appBar: AppBar(
           title: Row(
             children: [
-              const Icon(Icons.oil_barrel, color: NwdColors.cyan),
+              ClipOval(
+                child: Image.asset(
+                  'assets/images/nwd_icon.png',
+                  width: 30,
+                  height: 30,
+                  fit: BoxFit.cover,
+                ),
+              ),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
